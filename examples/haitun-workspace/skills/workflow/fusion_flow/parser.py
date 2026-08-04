@@ -115,7 +115,9 @@ class _CoreIRVisitor:
         symbol = self._strip_quotes(context.constantName().getText())
         concepts = tuple(
             dict.fromkeys(
-                self._resolve_concept(concept.getText()) for concept in context.conceptNameList().conceptName()
+                concept
+                for type_ref in context.conceptNameList().typeRef()
+                for concept in self._resolve_type_ref(type_ref)
             )
         )
         existing = self._constants.get(symbol)
@@ -129,6 +131,24 @@ class _CoreIRVisitor:
         constant = Constant(symbol=symbol, belong_concepts=concepts)
         self._constants[symbol] = constant
         return constant
+
+    def _resolve_type_ref(self, context: Any) -> tuple[Concept, ...]:
+        """Resolve one declaration annotation into the current flat Core IR.
+
+        ``Artifact<List>`` is the one supported parameterized surface type. It
+        lowers to the existing Artifact and List concept memberships until the
+        Core IR grows element-schema-aware generic types.
+        """
+
+        outer = self._resolve_concept(context.conceptName().getText())
+        argument = context.typeRef()
+        if argument is None:
+            return (outer,)
+        if outer.name != "Artifact" or argument.conceptName().getText() != "List":
+            raise ValueError("FusionFlow parameterized concepts currently support only Artifact<List>.")
+        if argument.typeRef() is not None:
+            raise ValueError("FusionFlow Artifact<List<T>> element types are not supported yet; use Artifact<List>.")
+        return (outer, self._resolve_concept("List"))
 
     def visit_workflow_decl(self, context: Any) -> Workflow:
         return Workflow(

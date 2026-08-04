@@ -38,6 +38,7 @@ class ArtifactNodeDict(TypedDict):
     """JSON-ready artifact payload."""
 
     artifact_id: str
+    is_list: bool
     is_input: bool
     is_output: bool
     binding_step_id: str | None
@@ -191,6 +192,9 @@ class ArtifactNode:
     is_input: bool = False
     is_output: bool = False
     binding_step_id: str | None = None
+    # Append payload shape after the original positional fields so existing
+    # callers that construct ArtifactNode positionally retain their meaning.
+    is_list: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -510,6 +514,8 @@ class WorkflowGraph:
             self._require_identity(artifact.artifact_id, "artifact_id")
             # ``bool`` is checked exactly so truthy integers such as 1 are not
             # accepted as an ambiguous external representation.
+            if type(artifact.is_list) is not bool:
+                raise WorkflowGraphError("is_list must be a boolean")
             if type(artifact.is_input) is not bool:
                 raise WorkflowGraphError("is_input must be a boolean")
             if type(artifact.is_output) is not bool:
@@ -608,6 +614,8 @@ class WorkflowGraph:
             # local item binding.
             if source.binding_step_id is not None:
                 raise WorkflowGraphError(f"local binding cannot be a foreach source: {edge.artifact_id}")
+            if not source.is_list:
+                raise WorkflowGraphError(f"foreach source must be Artifact<List>: {edge.artifact_id}")
             binding = artifacts_by_id[edge.item_binding_id]
             if binding.binding_step_id != edge.step_id:
                 raise WorkflowGraphError(f"foreach binding owner does not match step: {edge.item_binding_id}")
@@ -618,6 +626,22 @@ class WorkflowGraph:
                 raise WorkflowGraphError(f"step has multiple foreach sources: {edge.step_id}")
             foreach_steps.add(edge.step_id)
             required_global_artifacts.add(edge.artifact_id)
+
+        # A foreach is a collection-to-collection map. Every expanded Step must
+        # publish at least one global Artifact<List>; each iteration returns one
+        # element value and the executor lifts those values into ordered Lists.
+        produced_artifacts_by_step: dict[str, set[str]] = {step_id: set() for step_id in step_ids}
+        for artifact_id, step_id in producers.items():
+            produced_artifacts_by_step[step_id].add(artifact_id)
+        for step_id in foreach_steps:
+            output_ids = produced_artifacts_by_step[step_id]
+            if not output_ids:
+                raise WorkflowGraphError(f"foreach step must produce at least one Artifact<List>: {step_id}")
+            scalar_outputs = sorted(
+                artifact_id for artifact_id in output_ids if not artifacts_by_id[artifact_id].is_list
+            )
+            if scalar_outputs:
+                raise WorkflowGraphError(f"foreach step outputs must be Artifact<List>: {step_id} -> {scalar_outputs}")
 
         # Every local artifact must be materialized by exactly one foreach edge;
         # merely naming a binding owner is insufficient.
@@ -707,6 +731,7 @@ class WorkflowGraph:
         artifact_payloads = [
             ArtifactNodeDict(
                 artifact_id=artifact.artifact_id,
+                is_list=artifact.is_list,
                 is_input=artifact.is_input,
                 is_output=artifact.is_output,
                 binding_step_id=artifact.binding_step_id,

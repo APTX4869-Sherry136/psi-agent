@@ -112,7 +112,7 @@ class WorkflowGraphCompiler(CoreIRCompiler):
 
     * workflow boundaries: ``input_workflow`` and ``output_workflow``;
     * step metadata: ``step_name``, ``step_instruction``, and ``step_executor``;
-    * dataflow: ``consumes``, ``produces``, and ``foreach_item``;
+    * dataflow: ``consumes``, ``produces``, and ``foreach``;
     * policies: timeouts, retries, resources, and concurrency.
 
     The compiler only overrides protected hooks.  Public traversal and
@@ -131,7 +131,7 @@ class WorkflowGraphCompiler(CoreIRCompiler):
             # Step-to-artifact dataflow operators.
             "consumes",
             "produces",
-            "foreach_item",
+            "foreach",
             # Step and workflow policies.
             "step_timeout",
             "max_attempts",
@@ -305,11 +305,12 @@ class WorkflowGraphCompiler(CoreIRCompiler):
                 case "input_workflow":
                     # input_workflow(workflow) == [artifact, ...]
                     self._require_arity(arguments, 1, operator_name)
-                    artifact_ids = self._list_symbols(fact_value, operator_name)
+                    artifact_constants = self._list_constants(fact_value, operator_name)
                     owner_id = self._symbol(arguments[0], "input_workflow owner")
                     self._require_owner(owner_id, workflow.name, operator_name)
-                    for artifact_id in artifact_ids:
-                        artifact = artifacts.setdefault(artifact_id, ArtifactNode(artifact_id=artifact_id))
+                    for artifact_constant in artifact_constants:
+                        artifact = self._ensure_artifact(artifacts, artifact_constant)
+                        artifact_id = artifact.artifact_id
                         if artifact.is_input:
                             raise WorkflowGraphCompilationError(f"duplicate {operator_name}: {artifact_id!r}")
                         artifacts[artifact_id] = replace(artifact, is_input=True)
@@ -317,11 +318,12 @@ class WorkflowGraphCompiler(CoreIRCompiler):
                 case "output_workflow":
                     # output_workflow(workflow) == [artifact, ...]
                     self._require_arity(arguments, 1, operator_name)
-                    artifact_ids = self._list_symbols(fact_value, operator_name)
+                    artifact_constants = self._list_constants(fact_value, operator_name)
                     owner_id = self._symbol(arguments[0], "output_workflow owner")
                     self._require_owner(owner_id, workflow.name, operator_name)
-                    for artifact_id in artifact_ids:
-                        artifact = artifacts.setdefault(artifact_id, ArtifactNode(artifact_id=artifact_id))
+                    for artifact_constant in artifact_constants:
+                        artifact = self._ensure_artifact(artifacts, artifact_constant)
+                        artifact_id = artifact.artifact_id
                         if artifact.is_output:
                             raise WorkflowGraphCompilationError(f"duplicate {operator_name}: {artifact_id!r}")
                         artifacts[artifact_id] = replace(artifact, is_output=True)
@@ -329,11 +331,11 @@ class WorkflowGraphCompiler(CoreIRCompiler):
                 case "consumes":
                     # consumes(step) == [artifact, ...]
                     self._require_arity(arguments, 1, operator_name)
-                    artifact_ids = self._list_symbols(fact_value, operator_name)
+                    artifact_constants = self._list_constants(fact_value, operator_name)
                     step_id = self._symbol(arguments[0], "consumes step")
                     step_drafts.setdefault(step_id, _StepDraft())
-                    for artifact_id in artifact_ids:
-                        artifacts.setdefault(artifact_id, ArtifactNode(artifact_id=artifact_id))
+                    for artifact_constant in artifact_constants:
+                        artifact_id = self._ensure_artifact(artifacts, artifact_constant).artifact_id
                         self._add_unique(
                             edges,
                             ConsumesEdge(artifact_id=artifact_id, step_id=step_id),
@@ -343,11 +345,11 @@ class WorkflowGraphCompiler(CoreIRCompiler):
                 case "produces":
                     # produces(step) == [artifact, ...]
                     self._require_arity(arguments, 1, operator_name)
-                    artifact_ids = self._list_symbols(fact_value, operator_name)
+                    artifact_constants = self._list_constants(fact_value, operator_name)
                     step_id = self._symbol(arguments[0], "produces step")
                     step_drafts.setdefault(step_id, _StepDraft())
-                    for artifact_id in artifact_ids:
-                        artifacts.setdefault(artifact_id, ArtifactNode(artifact_id=artifact_id))
+                    for artifact_constant in artifact_constants:
+                        artifact_id = self._ensure_artifact(artifacts, artifact_constant).artifact_id
                         self._add_unique(
                             edges,
                             ProducesEdge(step_id=step_id, artifact_id=artifact_id),
@@ -407,34 +409,35 @@ class WorkflowGraphCompiler(CoreIRCompiler):
                         raise WorkflowGraphCompilationError(f"duplicate {operator_name}: {step_id!r}")
                     step_draft.executor_id = executor.symbol
 
-                case "foreach_item":
-                    # foreach_item(step, collection_artifact) = item_binding
-                    # The binding is a local artifact owned by exactly this step.
+                case "foreach":
+                    # foreach(step, item_binding) == collection_artifact
+                    # The RHS is a global Artifact<List>. The binding is one local
+                    # element value owned by exactly this expanded step.
                     self._require_arity(arguments, 2, operator_name)
                     step_id = self._concept_symbol(
                         arguments[0],
                         "Step",
-                        "foreach_item step",
+                        "foreach step",
                     )
                     step_drafts.setdefault(step_id, _StepDraft())
-                    source_id = self._concept_symbol(
-                        arguments[1],
-                        "Artifact",
-                        "foreach source",
-                    )
                     binding_id = self._concept_symbol(
-                        fact_value,
+                        arguments[1],
                         "Artifact",
                         "foreach item binding",
                     )
+                    binding = self._constant(arguments[1], "foreach item binding")
+                    if self._has_concept(binding, "List"):
+                        raise WorkflowGraphCompilationError("foreach item binding must be Artifact, not Artifact<List>")
+                    source = self._artifact_list_constant(fact_value, "foreach source")
+                    source_id = source.symbol
                     # ponytail: keep the edge collection as the source of truth;
                     # add a foreach index only if large workflows make this scan hot.
                     if any(isinstance(edge, ForeachEdge) and edge.step_id == step_id for edge in edges):
-                        raise WorkflowGraphCompilationError(f"duplicate foreach_item for step {step_id!r}")
-                    binding_artifact = artifacts.setdefault(binding_id, ArtifactNode(artifact_id=binding_id))
+                        raise WorkflowGraphCompilationError(f"duplicate foreach for step {step_id!r}")
+                    binding_artifact = self._ensure_artifact(artifacts, binding)
                     if binding_artifact.binding_step_id is not None:
                         raise WorkflowGraphCompilationError(f"duplicate foreach item binding {binding_id!r}")
-                    artifacts.setdefault(source_id, ArtifactNode(artifact_id=source_id))
+                    self._ensure_artifact(artifacts, source)
                     artifacts[binding_id] = replace(binding_artifact, binding_step_id=step_id)
                     edges.add(
                         ForeachEdge(
@@ -805,6 +808,39 @@ class WorkflowGraphCompiler(CoreIRCompiler):
         return constant.symbol
 
     @classmethod
+    def _artifact_list_constant(cls, value: object, context: str) -> Constant:
+        """Require one identity declared with the Artifact<List> surface type."""
+
+        constant = cls._constant(value, context)
+        concept_names = {concept.name for concept in constant.belong_concepts}
+        missing = {"Artifact", "List"} - concept_names
+        if missing:
+            raise WorkflowGraphCompilationError(f"{context} must be declared as Artifact<List>")
+        return constant
+
+    @classmethod
+    def _ensure_artifact(
+        cls,
+        artifacts: dict[str, ArtifactNode],
+        value: object,
+    ) -> ArtifactNode:
+        """Create or refine one graph Artifact from its declared payload shape."""
+
+        constant = cls._constant(value, "artifact")
+        declared_list = cls._has_concept(constant, "List")
+        artifact = artifacts.get(constant.symbol)
+        if artifact is None:
+            artifact = ArtifactNode(
+                artifact_id=constant.symbol,
+                is_list=declared_list,
+            )
+            artifacts[constant.symbol] = artifact
+        elif declared_list and not artifact.is_list:
+            artifact = replace(artifact, is_list=True)
+            artifacts[constant.symbol] = artifact
+        return artifact
+
+    @classmethod
     def _require_true(cls, value: object, operator_name: str) -> None:
         """Require the positive form of a catalog Bool relation."""
 
@@ -814,22 +850,23 @@ class WorkflowGraphCompiler(CoreIRCompiler):
             raise WorkflowGraphCompilationError(f"{operator_name} RHS must be the Boolean constant True")
 
     @classmethod
-    def _list_symbols(cls, value: object, operator_name: str) -> tuple[str, ...]:
-        """Extract a duplicate-free ordered symbol list from a compiled ListTerm."""
+    def _list_constants(cls, value: object, operator_name: str) -> tuple[Constant, ...]:
+        """Extract duplicate-free ordered constants from a compiled ListTerm."""
 
         if not isinstance(value, _CompiledList):
             raise WorkflowGraphCompilationError(f"{operator_name} RHS must be a List term")
-        symbols: list[str] = []
+        constants: list[Constant] = []
         seen: set[str] = set()
         for item in value.items:
-            symbol = cls._symbol(item, f"{operator_name} list item")
+            constant = cls._constant(item, f"{operator_name} list item")
+            symbol = constant.symbol
             # Reject duplicates here because a set conversion would silently
             # erase an invalid repeated edge/boundary declaration.
             if symbol in seen:
                 raise WorkflowGraphCompilationError(f"duplicate {operator_name} list item: {symbol!r}")
             seen.add(symbol)
-            symbols.append(symbol)
-        return tuple(symbols)
+            constants.append(constant)
+        return tuple(constants)
 
     @staticmethod
     def _require_owner(owner_id: str, workflow_id: str, operator_name: str) -> None:

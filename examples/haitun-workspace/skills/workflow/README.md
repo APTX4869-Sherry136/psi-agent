@@ -72,9 +72,9 @@ Workflow skill owns all of them.
 
 ## Current scope and known gaps
 
-The language contract now covers file-level identity declarations, assertions, `!`/`AND`/`OR` formulas and comparisons, arithmetic, Lists, JSON-style quoted text, and value-producing `if(condition, then, else)` expressions. Workflow blocks contain assertions; a standalone Bool-returning operator call is shorthand for that call asserted equal to `True`. Concepts and operator signatures come from an external catalog, so quoted text is accepted by the surface grammar while typed catalogs decide where text is valid. The 21 preset operators are split into five disjoint owner groups. The canonical dataflow operators `input_workflow(Workflow)`, `output_workflow(Workflow)`, `consumes(Step)`, and `produces(Step)` return ordinary List terms. Their artifact relation is always explicit on the RHS, including singleton forms such as `consumes(step) == [artifact]`; the removed `*_multi` spellings and former two-argument Bool relations have no compatibility aliases. `program_path` and `agent_system_prompt` remain typed executor configuration; a short `step_instruction` may contain quoted text and a longer one may use an explicit `./...` instruction-file reference. `FusionFlow.g4` fixes `if` at three arguments while ordinary preset and externally registered operators keep flexible call arity for checker-owned validation.
+The language contract now covers file-level identity declarations, assertions, `!`/`AND`/`OR` formulas and comparisons, arithmetic, Lists, JSON-style quoted text, and value-producing `if(condition, then, else)` expressions. Workflow blocks contain assertions; a standalone Bool-returning operator call is shorthand for that call asserted equal to `True`. Concepts and operator signatures come from an external catalog, so quoted text is accepted by the surface grammar while typed catalogs decide where text is valid. The 21 preset operators are split into five disjoint owner groups. The canonical dataflow operators `input_workflow(Workflow)`, `output_workflow(Workflow)`, `consumes(Step)`, and `produces(Step)` return structural Lists of Artifact identities. Their relation is always explicit on the RHS, including singleton forms such as `consumes(step) == [artifact]`. A List-valued Artifact is instead declared `const artifact: Artifact<List>;`. The collection-map relation is `foreach(step, item_binding) == source_artifact`; its source and every Artifact in `produces(step)` must carry that payload marker. The legacy `Artifact, List` declaration remains accepted but is no longer canonical. Other parameterized forms, including `List<Artifact>` and element schemas such as `Artifact<List<T>>`, fail explicitly until the Core IR supports generic types. The removed `*_multi`, `foreach_item`, and former two-argument Bool spellings have no compatibility aliases. `program_path` and `agent_system_prompt` remain typed executor configuration; a short `step_instruction` may contain quoted text and a longer one may use an explicit `./...` instruction-file reference. `FusionFlow.g4` fixes `if` at three arguments while ordinary preset and externally registered operators keep flexible call arity for checker-owned validation.
 
-For a compact, readable BNF and consistency with KEDispatcher, preset operators remain syntax sugar over the same flexible call rule instead of receiving separate arity-constrained grammar productions. After syntax parsing, the checker/catalog validates their arity and types. Because that information is intentionally not encoded structurally in the BNF, every preset operator in `FusionFlow.g4` documents its parameter types, return type, and explicit arity for human and agent readers; the grammar contract test enforces this documentation invariant.
+For a compact, readable BNF and consistency with KEDispatcher, preset operators remain syntax sugar over the same flexible call rule instead of receiving separate arity-constrained grammar productions. After syntax parsing, the checker/catalog validates their arity and types. Because that information is intentionally not encoded structurally in the BNF, every preset operator in `FusionFlow.g4` documents its parameter types, return type, and explicit arity for human and agent readers.
 
 The generated Python lexer and parser are committed under `fusion_flow/generated/` and wired into the handwritten Python Core IR visitor. Syntax failures return one-based, half-open source spans without partial Core IR. Repeated equivalent constant declarations reuse one identity, conflicting declarations fail, and every symbolic or restricted quoted-ID constant must be declared with at least one concept before use. Direct JSON text literals are accepted where the catalog expects `Instruction` or `StepName`; `step_name` requires that readable string form and rejects symbolic `StepName` values. Numeric and Boolean literals use the KEDispatcher builtin symbols and concepts `ComplexNumber` and `Bool`, while quoted identifiers remain distinct from those literals. Standalone calls require a catalog output concept of `Bool` and become an ordinary `Assertion` against `True`; explicit `== True` remains equivalent. Formula equality becomes an `Assertion`, `!=` intentionally remains `NOT` over an `Assertion`, and ordered comparisons become the corresponding KEDispatcher `comparison_*_op` application asserted equal to `True`. `WorkflowFile` retains global declarations and multiple workflow blocks, while `IfTerm` retains conditional terms without approximation. Shorthand eligibility uses the catalog return concept; operator registration and arity, other catalog type compatibility, workflow legality, and backend support remain static-checker responsibilities.
 
@@ -314,9 +314,12 @@ forces the first Step to wait for the second even when no Artifact flows
 between them; repeat the relation for multiple predecessors. Declaration order
 has no scheduling meaning.
 
-`ForeachEdge` expands one Step into bounded-parallel iterations, preserves input
-order in each output List, returns empty Lists for empty input, and checkpoints
-each iteration independently. Retry, timeout, resources, and crash recovery are
+`foreach(step, item_binding) == source_artifact` lowers to a `ForeachEdge`.
+The source and all produced Artifacts are declared `Artifact<List>`. The edge
+expands one Step into bounded-parallel iterations, preserves input order in each
+output List, returns empty Lists for empty input, and checkpoints each iteration independently. Each
+iteration emits one element per output; the executor performs the List lifting.
+Retry, timeout, resources, and crash recovery are
 per iteration; ordinary terminal failures are collected and raised together.
 Human `foreach`, feedback/input-plus-producer graphs, and circular Artifact or
 explicit control awaits remain fail-closed execution-plan boundaries.
@@ -327,7 +330,7 @@ reused from `execution/flow.py` wherever the shared primitive exists. Run all
 tests from this directory so `fusion_flow` is on the runtime import path:
 
 ```powershell
-uv run python -m pytest -q
+uv run python -m pytest -q tests
 ```
 
 Resource pools stay outside `.workflow`/`.g4` source and are supplied by the

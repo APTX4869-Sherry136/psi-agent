@@ -171,7 +171,9 @@ _OPERATOR_SIGNATURES: Mapping[
     "comparison_lte_op": ((), None),
     "consumes": (("Step",), "List"),
     "depends_on": (("Step", "Step"), "Bool"),
-    "foreach_item": (("Step", "Artifact"), "Artifact"),
+    # The catalog records the outer concept; graph lowering validates the
+    # Artifact<List> payload marker represented in the current flat Core IR.
+    "foreach": (("Step", "Artifact"), "Artifact"),
     "independent": (("Step",), "Bool"),
     "input_workflow": (("Workflow",), "List"),
     "max_attempts": (("Step",), "Integer"),
