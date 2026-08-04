@@ -16,7 +16,7 @@ def _workflow_source(
     source_concepts: str = "Artifact<List>",
     output_concepts: str = "Artifact<List>",
     item_concepts: str = "Artifact",
-    foreach_assertion: str = "foreach(map_item, item) == items;",
+    foreach_assertion: str = "foreach_item(map_item, item) == items;",
 ) -> str:
     return f"""
 const batch: Workflow;
@@ -96,8 +96,12 @@ def test_legacy_flat_list_marker_remains_equivalent() -> None:
             "Artifact<List<T>> element types are not supported yet",
         ),
         (
+            _workflow_source(foreach_assertion="foreach(map_item, item) == items;"),
+            "Unknown FusionFlow operator 'foreach'",
+        ),
+        (
             _workflow_source(foreach_assertion="foreach_item(map_item, items) == item;"),
-            "Unknown FusionFlow operator 'foreach_item'",
+            "foreach item binding must be Artifact, not Artifact<List>",
         ),
     ],
 )

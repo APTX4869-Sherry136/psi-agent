@@ -302,7 +302,7 @@ Read `grammar/FusionFlow.g4` completely before using these patterns. The grammar
 | --- | --- | --- |
 | **Fan-out + fan-in** | Several Steps each use `consumes(step) == [shared_artifact]`; one final Step uses `consumes(final_step) == [result_a, result_b]`. Set `max_concurrency` on the workflow when needed. | PR review, multi-perspective audit, content moderation. |
 | **Artifact pipeline** | Each Step produces the Artifact consumed by the next Step. Use `max_attempts` only when rerunning that individual Step is safe. | Writing, ETL, and refine-and-check work. |
-| **Per-item map** | Bind one `Artifact<List>` source with `foreach(step, item) == source`; declare every produced collection as `Artifact<List>`. Use workflow `max_concurrency` or resources when a limit is needed. | Parallel processing with ordered collection results; ordinary failures are raised together after siblings finish. |
+| **Per-item map** | Bind one `Artifact<List>` source with `foreach_item(step, item) == source`; declare every produced collection as `Artifact<List>`. Use workflow `max_concurrency` or resources when a limit is needed. | Parallel processing with ordered collection results; ordinary failures are raised together after siblings finish. |
 | **Named Artifact selection** | Keep every candidate result explicit, then bind `selected_artifact == if(formula, artifact_a, artifact_b)` and use `selected_artifact` in ordinary dataflow. For priority selection, chain named intermediate Artifacts. | Eagerly run all candidate producers, then choose one value for downstream Steps. |
 | **Composite workflow** | Combine artifact chains, fan-out/fan-in, explicit bounded Agent Steps, and named Artifact selections. | When one simple pattern does not cover the task. |
 
@@ -379,7 +379,7 @@ Runner-specific typed catalog extensions use the grammar's generic operator-call
 
 ### Executable graph backend guardrails
 
-- Boundary, `consumes`, and `produces` operators have one owner and an explicit structural Artifact List RHS. `foreach(step, item) == source` instead has one List-valued Artifact RHS.
+- Boundary, `consumes`, and `produces` operators have one owner and an explicit structural Artifact List RHS. `foreach_item(step, item) == source` instead has one List-valued Artifact RHS.
 - Every executable `if` has the top-level shape `selected_artifact == if(condition, artifact_a, artifact_b);`. Never put `if` inside a dataflow List or another `if`; chain named intermediate Artifacts instead.
 - Selection is eager: every candidate producer runs before the selected value is published.
 - A Step instruction is either short JSON-style quoted text or a `"./..."` UTF-8 text-file path relative to the `.workflow` or `.g4` source file. Use a companion Markdown file when the instruction needs multiple sections.
@@ -400,7 +400,7 @@ Runner-specific typed catalog extensions use the grammar's generic operator-call
 - Emit every explicitly requested relation. Every operand must be a declared grammar term: `_` and `...` are not wildcards. Declare typed constants for required operands, or omit an optional configuration instead of inserting placeholders.
 - Model fan-out by making several steps consume the same artifact.
 - Model fan-in with `consumes(step) == [artifact_a, artifact_b];`.
-- Use `foreach(step, item_binding) == source_artifact` for a collection map. Declare the source and every Artifact in `produces(step)` as `Artifact<List>`; declare the local item binding as plain `Artifact`. The compiler rejects unmarked sources/outputs and List-marked item bindings. The item binding is added to each iteration's inputs; do not also declare it as a workflow input.
+- Use `foreach_item(step, item_binding) == source_artifact` for a collection map. Declare the source and every Artifact in `produces(step)` as `Artifact<List>`; declare the local item binding as plain `Artifact`. The compiler rejects unmarked sources/outputs and List-marked item bindings. The item binding is added to each iteration's inputs; do not also declare it as a workflow input.
 - Foreach iterations run in parallel by default. Only workflow `max_concurrency` and resource capacity bound them; there is no per-foreach limit.
 - Each foreach iteration returns one element value per produced Artifact. Those values become source-ordered Lists only after every iteration succeeds; an empty source produces empty Lists. Returning a List from each iteration therefore creates a nested List payload. Iteration failures are raised, never declared or returned as G4 Artifacts.
 - Bind each step to its executor with `step_executor`.
@@ -428,7 +428,7 @@ const enriched_items: Artifact<List>;
 workflow enrich_batch {
   -- DATA FLOW
   input_workflow(enrich_batch) == [items];
-  foreach(enrich_item, item) == items;
+  foreach_item(enrich_item, item) == items;
   produces(enrich_item) == [enriched_items];
   output_workflow(enrich_batch) == [enriched_items];
 

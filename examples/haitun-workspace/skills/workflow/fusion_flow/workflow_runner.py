@@ -173,7 +173,7 @@ _OPERATOR_SIGNATURES: Mapping[
     "depends_on": (("Step", "Step"), "Bool"),
     # The catalog records the outer concept; graph lowering validates the
     # Artifact<List> payload marker represented in the current flat Core IR.
-    "foreach": (("Step", "Artifact"), "Artifact"),
+    "foreach_item": (("Step", "Artifact"), "Artifact"),
     "independent": (("Step",), "Bool"),
     "input_workflow": (("Workflow",), "List"),
     "max_attempts": (("Step",), "Integer"),

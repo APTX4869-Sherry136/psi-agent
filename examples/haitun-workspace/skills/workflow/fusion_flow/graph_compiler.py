@@ -112,7 +112,7 @@ class WorkflowGraphCompiler(CoreIRCompiler):
 
     * workflow boundaries: ``input_workflow`` and ``output_workflow``;
     * step metadata: ``step_name``, ``step_instruction``, and ``step_executor``;
-    * dataflow: ``consumes``, ``produces``, and ``foreach``;
+    * dataflow: ``consumes``, ``produces``, and ``foreach_item``;
     * policies: timeouts, retries, resources, and concurrency.
 
     The compiler only overrides protected hooks.  Public traversal and
@@ -131,7 +131,7 @@ class WorkflowGraphCompiler(CoreIRCompiler):
             # Step-to-artifact dataflow operators.
             "consumes",
             "produces",
-            "foreach",
+            "foreach_item",
             # Step and workflow policies.
             "step_timeout",
             "max_attempts",
@@ -409,8 +409,8 @@ class WorkflowGraphCompiler(CoreIRCompiler):
                         raise WorkflowGraphCompilationError(f"duplicate {operator_name}: {step_id!r}")
                     step_draft.executor_id = executor.symbol
 
-                case "foreach":
-                    # foreach(step, item_binding) == collection_artifact
+                case "foreach_item":
+                    # foreach_item(step, item_binding) == collection_artifact
                     # The RHS is a global Artifact<List>. The binding is one local
                     # element value owned by exactly this expanded step.
                     self._require_arity(arguments, 2, operator_name)
@@ -433,7 +433,7 @@ class WorkflowGraphCompiler(CoreIRCompiler):
                     # ponytail: keep the edge collection as the source of truth;
                     # add a foreach index only if large workflows make this scan hot.
                     if any(isinstance(edge, ForeachEdge) and edge.step_id == step_id for edge in edges):
-                        raise WorkflowGraphCompilationError(f"duplicate foreach for step {step_id!r}")
+                        raise WorkflowGraphCompilationError(f"duplicate {operator_name} for step {step_id!r}")
                     binding_artifact = self._ensure_artifact(artifacts, binding)
                     if binding_artifact.binding_step_id is not None:
                         raise WorkflowGraphCompilationError(f"duplicate foreach item binding {binding_id!r}")

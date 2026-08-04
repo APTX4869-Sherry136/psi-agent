@@ -218,7 +218,7 @@ stepOwnerOperator
  * Data, loop, and resource owner:
  *   consumes(Step) -> List                            [arity 1]
  *   produces(Step) -> List                            [arity 1]
- *   foreach(Step, Artifact) -> Artifact<List>         [arity 2]
+ *   foreach_item(Step, Artifact) -> Artifact<List>    [arity 2]
  *     The second parameter is the local item binding; the result is the source
  *     identity, which must be declared Artifact<List>. Every Artifact named by
  *     produces(Step) must likewise be declared Artifact<List>.
@@ -227,7 +227,7 @@ stepOwnerOperator
 dataResourceOperator
     : 'consumes'
     | 'produces'
-    | 'foreach'
+    | 'foreach_item'
     | 'resource_requirement'
     ;
 

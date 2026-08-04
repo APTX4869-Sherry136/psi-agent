@@ -105,7 +105,7 @@ class FusionFlowParser ( Parser ):
                      "'max_concurrency'", "'workflow_timeout'", "'program_path'", 
                      "'step_name'", "'step_instruction'", "'step_executor'", 
                      "'step_timeout'", "'max_attempts'", "'consumes'", "'produces'", 
-                     "'foreach'", "'resource_requirement'", "'agent_config'", 
+                     "'foreach_item'", "'resource_requirement'", "'agent_config'", 
                      "'allowed_tool'", "'max_output_tokens'", "'temperature'", 
                      "'reasoning_effort'", "'max_turns'", "'agent_system_prompt'", 
                      "'workflow'", "'if'", "'const'", "<INVALID>", "<INVALID>", 
