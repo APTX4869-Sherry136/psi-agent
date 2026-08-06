@@ -2308,6 +2308,10 @@ async def _execute_persisted_run(
         run.run_id,
         reuse_existing=True,
     )
+    # The private checkpoint, not the Markdown projection, is authoritative. A
+    # fresh persisted Human run publishes it here for the first time; a real
+    # resume republishes checkpointed files and may replace manual edits.
+    # execute_workflow still skips the graph operations completed by the checkpoint.
     await artifact_store.persist(run.checkpoint.values)
     step_tools: ToolRegistry | None = None
     human_tools: ToolRegistry | None = None
