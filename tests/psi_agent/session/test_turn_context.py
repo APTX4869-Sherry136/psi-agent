@@ -66,8 +66,12 @@ async def test_unusable_builder_result_yields_no_block(bad: object) -> None:
 async def test_ensure_does_not_touch_prompt_on_a_later_turn() -> None:
     """The prompt is the front of the request; nothing may rewrite it per turn."""
 
+    builder_calls = 0
+
     async def builder() -> str:
-        return "REBUILT"
+        nonlocal builder_calls
+        builder_calls += 1
+        return f"STABLE PROMPT {builder_calls}"
 
     async def turn_context_builder() -> str:
         return "Date: 2026-07-29"
@@ -81,8 +85,10 @@ async def test_ensure_does_not_touch_prompt_on_a_later_turn() -> None:
     )
 
     await sp.ensure(conv)
+    await sp.ensure(conv)
 
-    assert conv.messages[0] == {"role": "system", "content": "STABLE PROMPT"}
+    assert builder_calls == 1
+    assert conv.messages[0] == {"role": "system", "content": "STABLE PROMPT 1"}
 
 
 @pytest.mark.anyio

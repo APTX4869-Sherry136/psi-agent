@@ -64,6 +64,7 @@ class SystemPrompt:
         after_turn: Callable[..., Any] | None = None,
         before_turn_timeout_seconds: float = 30.0,
     ) -> None:
+        self._has_builder = builder is not None
         self._builder: Callable[..., Any] = builder if builder is not None else self._default_builder
         self._checker: Callable[..., Any] = checker if checker is not None else self._default_checker
         self._compaction_fn: Callable[..., Any] | None = compaction_fn
@@ -71,6 +72,7 @@ class SystemPrompt:
         self._before_turn: Callable[..., Any] = before_turn if before_turn is not None else self._default_before_turn
         self._after_turn: Callable[..., Any] = after_turn if after_turn is not None else self._default_after_turn
         self._before_turn_timeout_seconds = before_turn_timeout_seconds
+        self._initialized = False
 
     @property
     def compaction_fn(self) -> Callable[..., Any] | None:
@@ -95,23 +97,29 @@ class SystemPrompt:
     async def ensure(self, conversation: Conversation, user_message: dict[str, Any] | None = None) -> None:
         """Build or rebuild the system prompt.
 
-        Two paths, in order of precedence:
-
-        1. Empty history → build the whole prompt.
-        2. ``checker()`` says yes → rebuild the whole prompt.
-
-        Otherwise the prompt is left exactly as it was. Anything in it that
-        describes **now** therefore stays frozen for the life of the history —
-        which is why volatile content does not belong here at all, but in
-        ``turn_context()``.
+        A configured builder runs once on the first turn of every live Session,
+        including restored histories. Successful initialization is remembered;
+        failures retry on the next turn. Later turns rebuild only when the
+        optional checker requests it. Volatile per-turn facts still belong in
+        ``turn_context()`` rather than the stable prompt.
         """
-        if not conversation.messages:
+        if not self._initialized:
+            if not self._has_builder:
+                # Preserve the historical empty-new-conversation behaviour,
+                # without inserting an empty row into restored history.
+                if not conversation.messages:
+                    conversation.replace_system("")
+                self._initialized = True
+                return
             try:
                 sp = (
                     await self._builder(user_message) if self._accepts_message(self._builder) else await self._builder()
                 )
+                if not isinstance(sp, str):
+                    raise TypeError(f"system_prompt_builder returned {type(sp).__name__}, expected str")
                 logger.info(f"System prompt loaded ({len(sp)} chars)")
                 conversation.replace_system(sp)
+                self._initialized = True
             except Exception as e:
                 logger.error(f"Failed to build system prompt: {e}")
             return
@@ -124,6 +132,8 @@ class SystemPrompt:
                 sp = (
                     await self._builder(user_message) if self._accepts_message(self._builder) else await self._builder()
                 )
+                if not isinstance(sp, str):
+                    raise TypeError(f"system_prompt_builder returned {type(sp).__name__}, expected str")
                 logger.info(f"System prompt rebuilt ({len(sp)} chars)")
                 conversation.replace_system(sp)
         except Exception as e:
