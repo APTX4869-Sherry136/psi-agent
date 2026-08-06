@@ -77,8 +77,12 @@ child declaration but must not launch another workflow. Its relative
 `read`/`write`/`edit` paths resolve against the psi workspace root, not the
 launcher process CWD.
 
-This Skill ships no runnable workflow registry. Workspace owners may commit
-canonical reusable declarations under `flows/workflows/<slug>/`.
+The registry includes three compact executable examples: `single-step`,
+`sequential`, and `parallel-join`. The larger `coscientist-ows` bundle
+demonstrates shared bundle-relative Markdown instructions, Agent fan-out,
+multi-output Program Steps, and workspace Skill and script assets without
+resource requirements. Workspace owners may commit additional canonical
+reusable declarations under `flows/workflows/<slug>/`.
 
 ## Modules
 
@@ -361,10 +365,10 @@ explicit control awaits remain fail-closed execution-plan boundaries.
 This remains a workspace-local package rather than a wheel dependency. The
 graph interpreter stays in `workflow_execution.py`, while executor behavior is
 reused from `execution/flow.py` wherever the shared primitive exists. Run all
-tests from this directory so `fusion_flow` is on the runtime import path:
+workflow contract tests from the repository root:
 
 ```powershell
-uv run python -m pytest -q
+uv run pytest -q tests/workflow
 ```
 
 Resource pools stay outside `.workflow`/`.g4` source and are supplied by the
