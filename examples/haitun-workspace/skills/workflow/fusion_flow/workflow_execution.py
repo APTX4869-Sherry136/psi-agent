@@ -668,6 +668,9 @@ async def execute_plan(
     consumed = {step_id: [] for step_id in steps}
     produced = {step_id: [] for step_id in steps}
     artifacts = {artifact.artifact_id: artifact for artifact in graph.artifacts}
+    for artifact_id in expected_inputs:
+        if artifacts[artifact_id].is_list and not isinstance(inputs[artifact_id], list):
+            raise ExecutionPlanError(f"input Artifact<List> {artifact_id!r} must contain a List")
     foreach_by_step = {edge.step_id: edge for edge in graph.edges if isinstance(edge, ForeachEdge)}
     step_producer_by_artifact = {
         edge.artifact_id: edge.step_id for edge in graph.edges if isinstance(edge, ProducesEdge)
@@ -856,6 +859,9 @@ async def execute_plan(
                 f"expected {sorted(expected_checkpoint_values)}, "
                 f"got {sorted(actual_checkpoint_values)}"
             )
+        for artifact_id, value in checkpoint.values.items():
+            if artifacts[artifact_id].is_list and not isinstance(value, list):
+                raise ExecutionPlanError(f"checkpoint Artifact<List> {artifact_id!r} must contain a List")
         for artifact_id in expected_inputs:
             if not _json_values_equal(checkpoint.values[artifact_id], inputs[artifact_id]):
                 raise ExecutionPlanError(f"checkpoint input does not match current input: {artifact_id}")
@@ -1015,11 +1021,22 @@ async def execute_plan(
                             context,
                             attempt_inputs,
                         )
-                return _validate_step_outputs(
+                validated_outputs = _validate_step_outputs(
                     step.step_id,
                     outputs,
                     expected_output_ids=produced[step.step_id],
                 )
+                # A foreach invocation emits one element per declared output;
+                # invoke_foreach_step performs the List lifting after every
+                # iteration succeeds. Ordinary steps emit their global value
+                # directly and must therefore satisfy the List marker here.
+                if iteration_index is None:
+                    for artifact_id, value in validated_outputs.items():
+                        if artifacts[artifact_id].is_list and not isinstance(value, list):
+                            raise StepOutputError(
+                                f"output Artifact<List> {artifact_id!r} for {step.step_id} must contain a List"
+                            )
+                return validated_outputs
 
         def should_retry(error: Exception, attempt: int) -> bool:
             """Retry ordinary executor/output failures, never graph control."""
@@ -1069,6 +1086,10 @@ async def execute_plan(
         outputs: Mapping[str, object],
     ) -> None:
         """Atomically materialize one logical step and checkpoint its completion."""
+
+        for artifact_id, value in outputs.items():
+            if artifacts[artifact_id].is_list and not isinstance(value, list):
+                raise ExecutionPlanError(f"Artifact<List> {artifact_id!r} must contain a List")
 
         if checkpoint_observer is None:
             values.update(outputs)
@@ -1249,6 +1270,10 @@ async def execute_plan(
                     raise ExecutionPlanError(
                         f"select {selector.output_artifact_id} is missing candidate artifact: {candidate_artifact_id}"
                     ) from None
+                if artifacts[selector.output_artifact_id].is_list and not isinstance(selected_value, list):
+                    raise ExecutionPlanError(
+                        f"selected Artifact<List> {selector.output_artifact_id!r} must contain a List"
+                    )
                 if checkpoint_observer is None:
                     values[selector.output_artifact_id] = selected_value
                     completed_selection_ids.add(selector.output_artifact_id)
