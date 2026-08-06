@@ -46,13 +46,23 @@ workflowItem
     : assertion SEMICOLON
     ;
 
-/* Attach concrete identities to concepts already defined by the catalog. */
+/*
+ * Attach concrete identities to concepts already defined by the catalog.
+ * Artifact<List> marks one Artifact whose payload is a List; it is distinct
+ * from a List literal such as [artifact_a, artifact_b], which names several
+ * graph endpoints. Other parameterized concepts are currently rejected by the
+ * Core IR visitor.
+ */
 constDecl
     : CONST constantName COLON conceptNameList
     ;
 
 conceptNameList
-    : conceptName (COMMA conceptName)*
+    : typeRef (COMMA typeRef)*
+    ;
+
+typeRef
+    : conceptName (LT typeRef GT)?
     ;
 
 /* Explicit assertions use '=='; '=' is reserved for equality comparisons in formulas. */
@@ -90,8 +100,10 @@ comparisonOp
 /*
  * Value terms include calls, lists, literals, arithmetic, and if expressions.
  * Arithmetic precedence, high to low: unary +/-; right-associative ^; * / %;
- * then +/-. Lists are ordinary terms, including the result side of the four
- * canonical list-valued dataflow operators. Legality remains checker-owned.
+ * then +/-. Lists are ordinary terms. For dataflow boundaries and ports, a
+ * List literal denotes several Artifact identities; for foreach, one identity
+ * declared as Artifact<List> denotes a List-valued Artifact. Legality
+ * remains checker-owned.
  */
 term
     : LPAREN term RPAREN
@@ -206,7 +218,10 @@ stepOwnerOperator
  * Data, loop, and resource owner:
  *   consumes(Step) -> List                            [arity 1]
  *   produces(Step) -> List                            [arity 1]
- *   foreach_item(Step, Artifact) -> Artifact          [arity 2]
+ *   foreach_item(Step, Artifact) -> Artifact<List>    [arity 2]
+ *     The second parameter is the local item binding; the result is the source
+ *     identity, which must be declared Artifact<List>. Every Artifact named by
+ *     produces(Step) must likewise be declared Artifact<List>.
  *   resource_requirement(Step, Resource) -> Integer   [arity 2]
  */
 dataResourceOperator
