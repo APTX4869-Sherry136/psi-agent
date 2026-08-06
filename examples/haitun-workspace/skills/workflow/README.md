@@ -73,9 +73,10 @@ normal conversation before the initial `run_flow` call; never use a call with
 the default empty input object as an input probe. Each initial call starts a
 fresh run. If it reaches a Human Step, only the returned active request may
 continue through `run_flow_resume`. An Agent Step may save a self-contained
-child declaration but must not launch another workflow. Its relative
-`read`/`write`/`edit` paths resolve against the psi workspace root, not the
-launcher process CWD.
+child declaration but must not launch another workflow. Agent Steps have no
+workspace tools by default; when `read`/`write`/`edit` is explicitly granted
+with `allowed_tool`, its relative paths resolve against the psi workspace root,
+not the launcher process CWD.
 
 This Skill ships no runnable workflow registry. Workspace owners may commit
 canonical reusable declarations under `flows/workflows/<slug>/`.
@@ -136,7 +137,9 @@ intermediate Artifacts; inline or nested `if` terms fail closed.
 The graph compiler preserves `program_path`, `agent_system_prompt`, and
 `allowed_tool` as residual catalog/dispatcher configuration. The official
 workflow runner consumes and validates all three, and Agent leaves execute
-through shared `flow.agent` and `flow.session` primitives. Agent
+through shared `flow.agent` and `flow.session` primitives. Positive
+`allowed_tool(Agent, Tool)` declarations are checked against the exact runtime
+registry before workflow state is created. Agent
 `model`/`engine`/`api_base` overrides are parsed but fail explicitly until the
 fixed AI socket can route them. Malformed supported relations and unsupported
 recursive terms fail explicitly. An
@@ -179,9 +182,14 @@ or Program instructions remain errors. Materialized text is included in the
 durable workflow-definition digest used across Human wait/resume turns. Short
 inline Instruction text bypasses file resolution.
 
-Each Agent Step receives a `submit_step_result` tool whose schema requires its
-exact output Artifact IDs; a valid submission supplies the Step result, and the
-ephemeral agent turn closes after the current tool-call batch. Plain text remains
+Each Agent Step receives no workspace tools unless its executor has explicit
+positive `allowed_tool` declarations using exact registered names. Unknown
+tools, false or duplicate declarations, workflow launchers, `clarify`, and the
+reserved `submit_step_result` identity fail before execution state is created.
+The runtime filters both schemas and callables, then injects a
+`submit_step_result` tool whose schema requires the Step's exact output Artifact
+IDs; a valid submission supplies the Step result, and the ephemeral agent turn
+closes after the current tool-call batch. Plain text remains
 a fallback path only after a normally completed agent turn: the adapter
 accepts one strict JSON object or one standalone, line-delimited `json` fence.
 If parsing still fails and the Step has exactly one output, the original response

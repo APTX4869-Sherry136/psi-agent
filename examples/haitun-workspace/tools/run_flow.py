@@ -122,6 +122,8 @@ _WORKSPACE_PATH_PARAMETERS = {
     "write": "file_path",
 }
 _NESTED_TURN_TOOLS = frozenset({"clarify"})
+_AGENT_STEP_INTERNAL_TOOLS = frozenset({"submit_step_result"})
+_AGENT_STEP_FORBIDDEN_TOOLS = _WORKFLOW_LAUNCHERS | _NESTED_TURN_TOOLS | _AGENT_STEP_INTERNAL_TOOLS
 _HUMAN_PREPARER_TOOLS = frozenset({"read"})
 _PROGRAM_AGENT_TOOLS = frozenset({"bash", "find_files", "list_dir", "powershell", "read"})
 _HUMAN_CONTROL_KEY = "$fusion_flow/control"
@@ -341,19 +343,26 @@ def _agent_binding_name(context: CompletionContext) -> str:
 def _select_agent_tools(
     source: ToolRegistry,
     allowed_tools: tuple[str, ...],
+    *,
+    executor_id: str,
 ) -> ToolRegistry:
-    """Apply a declared allowlist without mutating the shared tool snapshot."""
+    """Build an immutable Agent tool snapshot from an exact positive allowlist."""
 
+    requested = frozenset(allowed_tools)
+    forbidden = sorted(requested & _AGENT_STEP_FORBIDDEN_TOOLS)
+    if forbidden:
+        raise ExecutionPlanError(f"allowed_tool for Agent {executor_id!r} cannot expose reserved tools: {forbidden}")
     available = source.tools
-    if allowed_tools:
-        unknown = sorted(set(allowed_tools) - available.keys())
-        if unknown:
-            raise ExecutionPlanError(f"Agent allowed_tool names are unavailable: {unknown}")
-        selected_names = frozenset(allowed_tools)
-    else:
-        selected_names = frozenset(available)
-    tools = {name: available[name] for name in sorted(selected_names)}
-    funcs = {name: function for name in tools if (function := source.get(name)) is not None}
+    unavailable = sorted(name for name in requested if name not in available or source.get(name) is None)
+    if unavailable:
+        raise ExecutionPlanError(f"allowed_tool for Agent {executor_id!r} names unavailable tools: {unavailable}")
+    tools = {name: available[name] for name in sorted(requested)}
+    funcs: dict[str, Callable[..., Any]] = {}
+    for name in tools:
+        function = source.get(name)
+        if function is None:
+            raise AssertionError(f"preflight lost callable for {name!r}")
+        funcs[name] = function
     return _StepToolRegistry(
         files={
             "__fusion_flow_allowed_step_tools__": FileEntry(
@@ -472,9 +481,11 @@ class _AgentSessionAdapter:
         """Execute or resume one schema-bound Agent Step session."""
 
         handle = self._handle(context)
+        source_tools = await self._get_tool_registry() if handle.config.tools else ToolRegistry()
         selected_tools = _select_agent_tools(
-            await self._get_tool_registry(),
+            source_tools,
             handle.config.tools,
+            executor_id=context.executor_id,
         )
         invocation_id = context.dispatch.invocation_id or context.step_id
         # Concrete resource instance IDs are execution-time leases, not part of
@@ -1950,6 +1961,25 @@ async def _load_step_tools() -> ToolRegistry:
         )
 
 
+async def _preflight_agent_step_tools(compiled: CompiledWorkflow) -> ToolRegistry | None:
+    """Validate every non-empty Agent allowlist before creating workflow state."""
+
+    policies = [
+        (executor_id, config.tools) for executor_id, config in sorted(compiled.agent_configs.items()) if config.tools
+    ]
+    if not policies:
+        return None
+
+    source = await _load_step_tools()
+    for executor_id, allowed_tools in policies:
+        _select_agent_tools(
+            source,
+            allowed_tools,
+            executor_id=executor_id,
+        )
+    return source
+
+
 def _build_human_preparer_tools(source: ToolRegistry) -> ToolRegistry:
     """Expose only workspace-confined, read-only tools to a Human preparer."""
 
@@ -2493,6 +2523,7 @@ async def run_flow(
     inputs = _parse_mapping(inputs_json, label="inputs_json")
     resource_capacities = _parse_resource_capacities(resource_capacities_json)
     compiled = _compile_workflow_for_run(source, flow_path=flow_path)
+    step_tools = await _preflight_agent_step_tools(compiled)
     instruction_files = await _materialize_instruction_files(compiled, flow_path)
     initial_checkpoint = create_execution_checkpoint(
         generate_plan(compiled.graph),
@@ -2518,7 +2549,6 @@ async def run_flow(
                 instruction_files=instruction_files,
             )
 
-    step_tools: ToolRegistry | None = None
     step_tools_lock = anyio.Lock()
 
     async def get_step_tools() -> ToolRegistry:
@@ -2608,6 +2638,7 @@ async def run_flow_resume(
         definition_error: Exception | None = None
         try:
             compiled = _compile_workflow_for_run(source, flow_path=run.flow_path)
+            await _preflight_agent_step_tools(compiled)
             instruction_files = await _materialize_instruction_files(compiled, run.flow_path)
             definition_changed = _workflow_definition_digest(source, instruction_files) != run.definition_digest
         except Exception as error:
