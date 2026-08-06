@@ -1,0 +1,15 @@
+{
+  "schema_version": "3.0",
+  "standard_directory": "standards/resume-approval",
+  "role_requirements_file": "flows/workflows/resume-approval/role-requirements.json",
+  "default_role_id": "example-all-openings-v1",
+  "batch_prefix": "resume",
+  "feishu_config": {
+    "app_token": "replace-me",
+    "base_url": "https://example.feishu.cn/base/replace-me",
+    "talent_pool_table_id": "replace-me",
+    "interview_table_id": "replace-me",
+    "user_key": "replace-me",
+    "identity": "bot"
+  }
+}

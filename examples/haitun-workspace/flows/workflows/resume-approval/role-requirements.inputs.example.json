@@ -1,0 +1,84 @@
+{
+  "schema_version": "2.0",
+  "source_version": "synthetic-example-v1",
+  "scoring_profiles": {
+    "engineering": {
+      "ai_technical": 20,
+      "experience": 25,
+      "engineering": 25,
+      "learning_growth": 18,
+      "stability": 12
+    },
+    "research": {
+      "ai_technical": 25,
+      "experience": 15,
+      "engineering": 15,
+      "learning_growth": 30,
+      "stability": 15
+    }
+  },
+  "roles": [
+    {
+      "role_id": "example-all-openings-v1",
+      "name": "示例技术岗位组合",
+      "description": "仅用于演示配置结构的虚构招聘组合。",
+      "status": "active",
+      "location": "示例城市",
+      "standard_version": "synthetic-example-v1",
+      "priority_policy": {
+        "P0": "硬性要求均有明确证据且匹配度高",
+        "P1": "硬性要求通过，但仍有关键事实待面试确认",
+        "P2": "主要能力部分匹配，需要补充证据",
+        "P3": "硬性要求不满足"
+      },
+      "hard_requirements": [
+        {
+          "id": "example_delivery",
+          "description": "能够说明至少一次可核验的项目交付"
+        }
+      ],
+      "preferences": [
+        {
+          "id": "example_ai_practice",
+          "description": "有负责任地使用 AI 工具的实践"
+        }
+      ],
+      "openings": [
+        {
+          "role_id": "example-platform-engineer",
+          "name": "示例平台工程师",
+          "type": "engineering",
+          "count": 1,
+          "status": "active",
+          "location": "示例城市",
+          "description": "构建可靠的内部平台与自动化能力。",
+          "scoring_profile": "engineering",
+          "requirements": [
+            "熟悉 Python 服务或自动化开发",
+            "能够解释测试、发布和故障恢复方案"
+          ],
+          "preferences": [
+            "有工作流或 Agent 系统经验"
+          ]
+        },
+        {
+          "role_id": "example-applied-researcher",
+          "name": "示例应用研究员",
+          "type": "research",
+          "count": 1,
+          "status": "active",
+          "location": "示例城市",
+          "description": "将研究结论转化为可验证的产品能力。",
+          "scoring_profile": "research",
+          "requirements": [
+            "能够设计可复现的实验",
+            "能够说明研究结果如何进入实际产品"
+          ],
+          "preferences": [
+            "有公开技术写作或开源贡献"
+          ]
+        }
+      ]
+    }
+  ]
+}
