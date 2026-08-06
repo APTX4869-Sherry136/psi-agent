@@ -9,7 +9,10 @@ in the system prompt). It merges the most useful parts of the other example work
   and reused byte-for-byte; the clock and the runtime line are re-rendered **every turn** by
   `turn_context_builder()` and delivered at the *tail* of the request, on the turn's own user
   message, so staying current leaves the prompt and every earlier turn untouched. `USER.md` and the dynamic
-  context files stay in the prompt and trigger a rebuild only when their **content** changes.
+  context files stay in the prompt and trigger a rebuild only when their **content** changes. The
+  fixed Haitun identity and self-knowledge contract survive failures in optional Skills,
+  Workflow, or bootstrap sections; a provider/model name is runtime metadata, never the agent
+  identity.
 - **Workflow** — `workflow` hosts the formal-language workflow system
   defined by `FusionFlow.g4`; `workflow_graph` stores checked Step–Artifact
   structure, `workflow_execution` executes inspectable plans, and the workspace
@@ -78,7 +81,7 @@ service tools:
 
 | Variable | Purpose |
 |---|---|
-| `HAITUN_MODEL` | Override the model name shown in the runtime line. |
+| `HAITUN_MODEL` | Override the underlying runtime-model name shown in the per-turn runtime block; it never changes the Haitun agent identity. |
 | `HAITUN_AGENT_ID` | Agent ID shown in the runtime line. |
 | `HAITUN_CHANNEL` | Channel name shown in the runtime line. |
 | `TZ` | Standard IANA time zone for the date/time section, e.g. `Asia/Shanghai` (when unset, follows the system's local time zone). Also the zone scheduled-task cron fields and `once_at` are interpreted in — a UTC base image serving Beijing users must set this, or reminders resolve against the wrong clock. |

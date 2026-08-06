@@ -48,9 +48,12 @@ ContextVar 是**隐式环境态**，比进程全局好（多 Session 不互踩�
 - `SessionAgent.create()` 完成所有初始化——`__init__.py` 只做入口编排
 - Tool / schedule / system 从 **agent_path** 加载；history 写 **AppData** ``histories/``（第 4C；legacy ``{workspace}/histories/`` 双读）
 - AppData 路径助手在 ``psi_agent._appdata``（与 Gateway 共享；**禁止**经 ContextVar 传递 AppData 根）
-- System prompt 在首次 `run()` 调用时惰性构建（通过 `system_prompt_builder`）
+- 每个运行中的 Session 在首次 `run()` 时都调用 `system_prompt_builder`：新会话创建提示，
+  恢复会话刷新持久化的旧/空提示。构建失败不标记完成，下一轮重试；恢复时首条不是 system
+  消息则在其前面插入，禁止覆盖用户历史
 - `system_prompt_builder` 和 `system_prompt_rebuild_checker` 兼容旧的零参形式；如定义了位置参数，Session 会传入当前原始 `user_message`。这一显式参数只用于本轮动态 prompt，不会改变写入 history 的 `kind` 标记副本
-- 后续请求可调用 `system_prompt_rebuild_checker()`（如果定义），返回 True 则用同一条当前 `user_message` 重建 system prompt
+- 同一运行实例的后续请求可调用 `system_prompt_rebuild_checker()`（如果定义），返回 True
+  则用同一条当前 `user_message` 再次重建 system prompt
 - 可选 `system_after_turn(user_message, assistant_message)` 在 `finish_reason="stop"` 的最终 assistant 消息已 commit 后执行。它是可恢复的 workspace hook：普通异常记 WARNING，不回滚已成功交付的回合；取消信号仍向外传播。未定义时使用 no-op 默认值
 - 未整段重建时，提示词一字不改；若 agent 包定义了 `turn_context_builder()`，则每回合把易变块挂到**本回合 user 消息**上（见下方「每回合易变上下文」）
 - 可选生命周期顺序为 `system_before_turn` → `system_prompt_builder` → AI/tool loop → `system_after_turn`。`system_before_turn` 接收当前回合的临时 hook context（含额外请求参数副本）；普通异常、非 dict 返回值和超时降级为 `{}`，但绝不吞掉取消。其结果仅用于本轮 prompt 构建且不写入 history；除 OpenAI 保留字段外，原始请求参数仍透传给 AI。`schedule.*` 回合跳过该 hook。
@@ -60,7 +63,7 @@ ContextVar 是**隐式环境态**，比进程全局好（多 Session 不互踩�
 1. 收到 channel 请求 → `ChannelAdapter.handle()` 解析请求，提取 user_message + extra_params
 2. `SessionAgent.run()` 入口（`handle_request` 经 `run_streamed()` 进入，见「运行终态」）：
    - add() / replace_system() 在首次变更时自动建立快照（implicit snapshot）
-   - 惰性构建或重建 system prompt（首次 run 或 rebuild checker 返回 True 时）；随后把本回合的易变块挂到 user 消息上（见「每回合易变上下文」）
+   - 首次 run 构建/刷新 system prompt，后续由 rebuild checker 决定是否重建；随后把本回合的易变块挂到 user 消息上（见「每回合易变上下文」）
    - 检查暂存的 schedule 响应 → peek + yield → yield 全部成功后 `clear_pending()`
    - User message 追加到 history 后立即 ``commit()`` 落盘
 3. 获取 `anyio.Lock`（忙则 FIFO 排队等待）—— `handle_request()` 在调用 `run_streamed()` 前持有

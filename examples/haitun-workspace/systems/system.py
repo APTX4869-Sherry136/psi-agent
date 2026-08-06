@@ -77,6 +77,7 @@ from prompt_sections import (
     FUSION_MEMORY_SECTION,
     SAFETY_SECTION,
     SEND_FILES_SECTION,
+    SELF_KNOWLEDGE_SECTION,
     SILENT_REPLIES_SECTION,
     SILENT_TOKEN,
     SESSION_MANAGEMENT_SECTION,
@@ -88,7 +89,7 @@ from prompt_sections import (
     SUBAGENT_DELEGATION_SECTION,
     TOOL_CALL_STYLE_SECTION,
     WEB_SEARCH_RECENCY_SECTION,
-    build_model_identity_line,
+    build_model_runtime_line,
     build_runtime_line,
     build_skills_section,
     build_tooling_section,
@@ -98,6 +99,7 @@ from prompt_sections import (
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_OK = "HEARTBEAT_OK"
+CACHE_BOUNDARY = "<!-- HAITUN_CACHE_BOUNDARY -->"
 
 # Last-seen digest of the per-turn context files, keyed by workspace — drives
 # ``system_prompt_rebuild_checker``. Process-wide: Gateway runs many Sessions in
@@ -138,6 +140,40 @@ _TOOL_RESULT_MAX_CHARS = 2000
 TOOL_RESULT_REAL_CONVERSATION_LOOKBACK = 20
 
 _NON_CONVERSATION_BLOCK_TYPES = frozenset(["toolCall", "toolUse", "functionCall", "thinking", "reasoning"])
+
+
+async def _optional_prompt_text(
+    label: str,
+    builder: Callable[[], Awaitable[str]],
+    *,
+    fallback: str = "",
+) -> str:
+    """Build one non-critical prompt section without dropping the core prompt."""
+    try:
+        return await builder()
+    except Exception as exc:
+        logger.warning(
+            "System prompt section %s omitted after %s: %s",
+            label,
+            type(exc).__name__,
+            exc,
+        )
+        return fallback
+
+
+async def _optional_path_exists(path: anyio.Path, label: str) -> bool:
+    """Best-effort existence check for optional prompt inputs."""
+    try:
+        return await path.exists()
+    except Exception as exc:
+        logger.warning(
+            "System prompt input %s ignored after %s: %s",
+            label,
+            type(exc).__name__,
+            exc,
+        )
+        return False
+
 
 # Self-evolution (future extension; not invoked by the framework yet)
 MAX_SELF_EVOLUTION_ITERATIONS = 6
@@ -694,9 +730,9 @@ async def _build_global_agents_md() -> str:
 
 
 def _build_runtime_info(model: str | None) -> str:
-    """Build the Runtime: line. Reads HAITUN_CHANNEL / HAITUN_AGENT_ID / HAITUN_MODEL."""
+    """Build per-turn runtime facts without conflating them with agent identity."""
     effective_model = os.environ.get("HAITUN_MODEL") or model or None
-    return build_runtime_line(
+    runtime_line = build_runtime_line(
         agent_id=os.environ.get("HAITUN_AGENT_ID") or None,
         host=platform.node() or None,
         os_str=f"{platform.system()} {platform.release()}".strip() or None,
@@ -705,6 +741,8 @@ def _build_runtime_info(model: str | None) -> str:
         shell=(os.environ.get("SHELL", "").split("/")[-1] or None),
         channel=os.environ.get("HAITUN_CHANNEL") or None,
     )
+    model_line = build_model_runtime_line(effective_model)
+    return runtime_line if model_line is None else f"{runtime_line}\n{model_line}"
 
 
 _WEEKDAY_ZH = ("一", "二", "三", "四", "五", "六", "日")
@@ -1143,20 +1181,54 @@ this workspace, generated workflows, instruction files, or committed `.env` file
         # Capability root (skills/tools/SOUL) vs user open-folder (file IO guidance).
         ws = self._agent_dir
         user_ws = self._user_workspace
-        tools = tool_names or await _scan_tool_names(ws)
+        tools: list[str] | None = tool_names
+        if tools is None:
+            try:
+                tools = await _scan_tool_names(ws)
+            except Exception as exc:
+                logger.warning(
+                    "Static tool index unavailable after %s: %s",
+                    type(exc).__name__,
+                    exc,
+                )
 
         # -- Stable prefix ------------------------------------------------
-        identity = await _load_soul_md(ws)
-        skills_xml = await _build_skills_index(ws)
-        workflow_section = await self._build_workflow_section()
-        context_file = await _build_context_file(ws)
-        bootstrap = await _build_bootstrap_files(ws)
-        global_agents_md = await _build_global_agents_md()
+        identity = await _optional_prompt_text(
+            "identity/SOUL.md",
+            lambda: _load_soul_md(ws),
+            fallback=IDENTITY_LINE,
+        )
+        skills_xml = await _optional_prompt_text(
+            "Skills index",
+            lambda: _build_skills_index(ws),
+        )
+        workflow_section = await _optional_prompt_text(
+            "Workflow",
+            self._build_workflow_section,
+        )
+        context_file = await _optional_prompt_text(
+            "project context",
+            lambda: _build_context_file(ws),
+        )
+        bootstrap = await _optional_prompt_text(
+            "bootstrap files",
+            lambda: _build_bootstrap_files(ws),
+        )
+        global_agents_md = await _optional_prompt_text(
+            "global AGENTS.md",
+            _build_global_agents_md,
+        )
 
-        stable_parts: list[str] = [identity, "", LANGUAGE_LOCALIZATION_SECTION]
+        stable_parts: list[str] = [
+            identity,
+            "",
+            SELF_KNOWLEDGE_SECTION,
+            "",
+            LANGUAGE_LOCALIZATION_SECTION,
+        ]
 
         help_skill_md = ws / "skills" / HELP_SKILL_NAME / "SKILL.md"
-        if await help_skill_md.exists():
+        if await _optional_path_exists(help_skill_md, "help Skill"):
             stable_parts += ["", PSI_AGENT_HELP_GUIDANCE.format(path=str(help_skill_md))]
 
         stable_parts += [
@@ -1208,13 +1280,14 @@ this workspace, generated workflows, instruction files, or committed `.env` file
             "sessions_create",
             "sessions_handoff",
         }
-        if _session_tools & set(tools):
+        tool_name_set = set(tools or [])
+        if _session_tools & tool_name_set:
             stable_parts += ["", SESSION_MANAGEMENT_SECTION]
 
-        if "todo" in tools:
+        if "todo" in tool_name_set:
             stable_parts += ["", TASK_PLANNING_SECTION]
 
-        if "skill_manage" in tools:
+        if "skill_manage" in tool_name_set:
             stable_parts += ["", SKILL_AUTHORING_SECTION]
 
         skills_section = build_skills_section(skills_xml)
@@ -1224,7 +1297,15 @@ this workspace, generated workflows, instruction files, or committed `.env` file
         if workflow_section:
             stable_parts += ["", workflow_section]
 
-        workspace_abs = str(await user_ws.resolve())
+        try:
+            workspace_abs = str(await user_ws.resolve())
+        except Exception as exc:
+            logger.warning(
+                "User workspace resolution fell back to raw path after %s: %s",
+                type(exc).__name__,
+                exc,
+            )
+            workspace_abs = str(user_ws)
         stable_parts += ["", build_workspace_section(workspace_abs)]
 
         if global_agents_md:
@@ -1236,24 +1317,26 @@ this workspace, generated workflows, instruction files, or committed `.env` file
         if context_file:
             stable_parts += ["", context_file]
 
-        if await (ws / "BOOTSTRAP.md").exists():
+        if await _optional_path_exists(ws / "BOOTSTRAP.md", "BOOTSTRAP.md"):
             stable_parts += ["", BOOTSTRAP_PENDING_SECTION]
 
         stable_parts += ["", SILENT_REPLIES_SECTION]
-
-        model_identity = build_model_identity_line(model)
-        if model_identity:
-            stable_parts += ["", model_identity]
 
         # NOTE: the heartbeat instruction is intentionally NOT injected here.
         # The heartbeat schedule (schedules/heartbeat/TASK.md) already tells the
         # agent to reply HEARTBEAT_OK on its poll; injecting it into every turn's
         # system prompt caused HEARTBEAT_OK to leak into normal chat replies.
-        volatile = await _build_volatile(ws)
+        volatile = await _optional_prompt_text(
+            "volatile user profile",
+            lambda: _build_volatile(ws),
+        )
         if volatile:
             stable_parts += ["", volatile]
 
-        dynamic_ctx = await _build_dynamic_context_files(ws)
+        dynamic_ctx = await _optional_prompt_text(
+            "dynamic context files",
+            lambda: _build_dynamic_context_files(ws),
+        )
         if dynamic_ctx:
             stable_parts += ["", dynamic_ctx]
 
@@ -1510,9 +1593,8 @@ async def system_prompt_builder(
     injected = "\n".join(part for part in (profile_text, advice_text, policy_text) if part)
     if not injected:
         return prompt
-    boundary = "<!-- HAITUN_CACHE_BOUNDARY -->"
-    if boundary in prompt:
-        index = prompt.find(boundary) + len(boundary)
+    if CACHE_BOUNDARY in prompt:
+        index = prompt.find(CACHE_BOUNDARY) + len(CACHE_BOUNDARY)
         return prompt[:index] + "\n" + injected + "\n" + prompt[index:]
     return prompt + "\n" + injected
 
