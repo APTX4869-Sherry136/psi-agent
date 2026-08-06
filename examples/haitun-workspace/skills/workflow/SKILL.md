@@ -457,8 +457,23 @@ Declare every executor as exactly one of `Agent, Executor`, `Human, Executor`, o
 Agent configuration may use `agent_config`, `agent_system_prompt`,
 `allowed_tool`, `max_output_tokens`, `temperature`, `reasoning_effort`, and
 `max_turns`. The declared system prompt augments the fixed Step safety/output
-protocol; it cannot replace it. `allowed_tool` narrows the host-safe tool
-registry and cannot re-enable a denied workflow launcher. The current workspace
+protocol; it cannot replace it. Agent Steps receive no workspace tools by
+default. Grant only exact registered tool identities by declaring them as
+`Tool` and repeating a positive predicate:
+
+```text
+const researcher: Agent, Executor;
+const read: Tool;
+const search: Tool;
+
+allowed_tool(researcher, read);
+allowed_tool(researcher, search);
+```
+
+Do not emit false or duplicate grants, unknown tool names, workflow launchers
+(`flow_run`, `run_flow`, `run_flow_resume`), `clarify`, or
+`submit_step_result`; the runner rejects them before creating execution state.
+The current workspace
 AI socket fixes provider routing, so a non-default `model`, `engine`, or
 `api_base` is rejected explicitly instead of being ignored.
 
@@ -704,4 +719,4 @@ When the user asks what this skill can do ("你能帮我做什么 / 我能用这
 
 ## Security + Approvals
 
-Agent Steps run through ephemeral psi Sessions with a filtered workspace tool snapshot; nested workflow launchers and `clarify` are unavailable to them. Program Steps run through separate specialized Sessions with workspace-inspection/environment-preparation tools plus structured `compile_program` and `execute_program`; their declared regular script/source file and working directory must resolve inside the workspace, but the script needs no executable permission. Fidelity-mode interpreted argv is host-built, compiled provenance is hash-bound, and a launched Program is never retried. Human instruction preparers receive only a workspace-confined, read-only `read` tool, so a referenced file cannot escape the workspace through `..`, an absolute path, or a symbolic link. Review user-supplied G4 source before execution, but do not add an approval gate unless the workflow itself declares a Human Step. Human interaction reuses the parent Session's existing `clarify` flow and never creates a separate approval UI. Refuse remote URLs: `run_flow` accepts workspace-local `.workflow` or `.g4` files only. Treat the Program Agent's shell-enabled environment preparation as trusted workspace execution, not as a host sandbox.
+Agent Steps run through ephemeral psi Sessions with a per-executor workspace tool snapshot. The snapshot is empty unless tools are explicitly granted by `allowed_tool`; filtering applies to both schemas and callables, while `submit_step_result` is injected independently. Nested workflow launchers and `clarify` can never be granted. Program Steps run through separate specialized Sessions with workspace-inspection/environment-preparation tools plus structured `compile_program` and `execute_program`; their declared regular script/source file and working directory must resolve inside the workspace, but the script needs no executable permission. Fidelity-mode interpreted argv is host-built, compiled provenance is hash-bound, and a launched Program is never retried. Human instruction preparers receive only a workspace-confined, read-only `read` tool, so a referenced file cannot escape the workspace through `..`, an absolute path, or a symbolic link. Review user-supplied G4 source before execution, but do not add an approval gate unless the workflow itself declares a Human Step. Human interaction reuses the parent Session's existing `clarify` flow and never creates a separate approval UI. Refuse remote URLs: `run_flow` accepts workspace-local `.workflow` or `.g4` files only. Treat the Program Agent's shell-enabled environment preparation as trusted workspace execution, not as a host sandbox.
