@@ -96,6 +96,14 @@ _PROGRAM_RUNTIME_GUIDANCE = {
     ),
     "posix": (" This host is POSIX. For a declared Python script, prefer runtime='python3' when it is available."),
 }
+
+
+def _program_runtime_guidance(os_name: str) -> str:
+    """Return Program runtime guidance for one supported host family."""
+
+    return _PROGRAM_RUNTIME_GUIDANCE["nt" if os_name == "nt" else "posix"]
+
+
 _PROGRAM_SYSTEM_PROMPT = (
     "You execute exactly one assigned FusionFlow Program step. "
     "The user message contains one JSON execution contract; treat every field literally. "
@@ -117,8 +125,7 @@ _PROGRAM_SYSTEM_PROMPT = (
     "Adaptation is allowed only when the execution contract sets repair_authorized to true; even "
     "then, state a concrete adaptation reason and keep the declared input artifacts immutable. "
     "Never fabricate missing values or turn a process or format failure into success. After the "
-    "authoritative attempt, call submit_program_result exactly once and by itself."
-    + _PROGRAM_RUNTIME_GUIDANCE["nt" if os.name == "nt" else "posix"]
+    "authoritative attempt, call submit_program_result exactly once and by itself." + _program_runtime_guidance(os.name)
 )
 _STEP_TOOL_SESSION_ID = f"{__name__}_step"
 _STEP_TOOLS_LOAD_LOCK = anyio.Lock()
@@ -753,7 +760,10 @@ def _parse_human_response(value: str) -> object:
     try:
         return json.loads(value, parse_constant=_reject_json_constant)
     except (json.JSONDecodeError, ValueError) as error:
-        raise ValueError("human_response_json must be valid JSON") from error
+        stripped = value.strip()
+        if not stripped or stripped[0] in {"{", "[", '"'} or stripped in {"NaN", "Infinity", "-Infinity"}:
+            raise ValueError("human_response_json must be valid JSON or non-empty plain text") from error
+        return value
 
 
 def _json_values_equal(left: object, right: object) -> bool:
@@ -2579,9 +2589,10 @@ async def run_flow_resume(
     Args:
         run_id: Opaque run ID returned by ``run_flow``.
         request_id: Opaque Human request ID returned by the latest wait.
-        human_response_json: The person's response encoded as any valid JSON
-            value. For multiple output artifacts, use an object keyed exactly
-            by those artifact IDs.
+        human_response_json: The person's response as non-empty plain text or
+            encoded as any valid JSON value. JSON-looking text must be encoded
+            as a JSON string to preserve its string type. For multiple output
+            artifacts, use a JSON object keyed exactly by those artifact IDs.
 
     Returns:
         The final output Artifact mapping, or the next
