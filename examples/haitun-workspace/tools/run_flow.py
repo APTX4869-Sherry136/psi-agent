@@ -2575,8 +2575,9 @@ async def run_flow_resume(
         run_id: Opaque run ID returned by ``run_flow``.
         request_id: Opaque Human request ID returned by the latest wait.
         human_response_json: The person's response as non-empty plain text or
-            encoded as any valid JSON value. For multiple output artifacts,
-            use a JSON object keyed exactly by those artifact IDs.
+            encoded as any valid JSON value. JSON-looking text must be encoded
+            as a JSON string to preserve its string type. For multiple output
+            artifacts, use a JSON object keyed exactly by those artifact IDs.
 
     Returns:
         The final output Artifact mapping, or the next
