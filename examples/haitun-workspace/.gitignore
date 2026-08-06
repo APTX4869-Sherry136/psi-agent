@@ -46,9 +46,13 @@ flows/workflows/*
 flows/workflows/*/*
 !flows/workflows/*/*.workflow
 !flows/workflows/*/README.md
+!flows/workflows/*/DESIGN.md
+!flows/workflows/*/feishu-schema.json
 !flows/workflows/*/*.inputs.example.json
 !flows/workflows/*/instructions/
 !flows/workflows/*/instructions/*.md
+!flows/workflows/*/programs/
+!flows/workflows/*/programs/*.py
 !flows/curated/
 !flows/curated/**/
 !flows/curated/**/FLOW.md
